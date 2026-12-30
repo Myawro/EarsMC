@@ -11,6 +11,7 @@ const pkg = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'));
 
 const sites = [
   { name: 'namemc', matches: ['*://namemc.com/*', '*://*.namemc.com/*'] },
+  { name: 'laby', matches: ['*://laby.net/*', '*://*.laby.net/*'] },
 ];
 
 function manifest(browser) {

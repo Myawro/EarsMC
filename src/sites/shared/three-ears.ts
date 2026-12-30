@@ -23,6 +23,19 @@ export interface MaterialRequest {
 export interface AttachmentOptions {
   /** Build a material; defaults to Lambert (lit) / Basic (emissive) like the vanilla-style viewers use. */
   material?: (THREE: Three, req: MaterialRequest) => any;
+  /** Build a texture from straight RGBA pixels; defaults to a nearest-filtered `DataTexture`. */
+  texture?: (THREE: Three, img: RgbaImage) => any;
+  /**
+   * For viewers that bake face shading into vertex colours instead of lighting:
+   * brightness (0..1) for a face with the given normal. Adds a `color` attribute.
+   */
+  shade?: (normal: readonly [number, number, number]) => number;
+  /**
+   * Pull every quad's texture coordinates this many texels inwards. Multisampled
+   * viewers sample slightly outside a quad along its edges, which shows the
+   * neighbouring texels as thin lines; a small inset hides that.
+   */
+  uvInset?: number;
 }
 
 function hasTranslucency(img: RgbaImage): boolean {
@@ -88,12 +101,17 @@ export class EarsAttachment {
     const img = this.ears.textures[source];
     if (!img) return undefined;
     const THREE = this.THREE;
-    const texture = new THREE.DataTexture(img.data, img.width, img.height, THREE.RGBAFormat);
-    texture.magFilter = THREE.NearestFilter;
-    texture.minFilter = THREE.NearestFilter;
-    texture.generateMipmaps = false;
-    texture.flipY = false;
-    texture.needsUpdate = true;
+    let texture: any;
+    if (this.options.texture) {
+      texture = this.options.texture(THREE, img);
+    } else {
+      texture = new THREE.DataTexture(img.data, img.width, img.height, THREE.RGBAFormat);
+      texture.magFilter = THREE.NearestFilter;
+      texture.minFilter = THREE.NearestFilter;
+      texture.generateMipmaps = false;
+      texture.flipY = false;
+      texture.needsUpdate = true;
+    }
     entry = { texture, translucent: hasTranslucency(img) };
     this.textures.set(source, entry);
     return entry;
@@ -165,6 +183,7 @@ export class EarsAttachment {
     add('position', 3);
     add('normal', 3);
     add('uv', 2);
+    if (this.options.shade) add('color', 3);
     const index = new Uint16Array(n * 6);
     for (let i = 0; i < n; i++) index.set([i * 4, i * 4 + 1, i * 4 + 2, i * 4, i * 4 + 2, i * 4 + 3], i * 6);
     geometry.setIndex(new THREE.BufferAttribute(index, 1));
@@ -176,11 +195,31 @@ export class EarsAttachment {
     const position = geometry.attributes.position;
     const normal = geometry.attributes.normal;
     const uv = geometry.attributes.uv;
+    const inset = this.options.uvInset ?? 0;
     quads.forEach((q, i) => {
       position.array.set(q.positions, i * 12);
       uv.array.set(q.uvs, i * 8);
+      const img = inset > 0 ? this.ears.textures[q.tex] : undefined;
+      if (img) {
+        const cu = (q.uvs[0] + q.uvs[2] + q.uvs[4] + q.uvs[6]) / 4;
+        const cv = (q.uvs[1] + q.uvs[3] + q.uvs[5] + q.uvs[7]) / 4;
+        for (let v = 0; v < 4; v++) {
+          const at = i * 8 + v * 2;
+          uv.array[at] += Math.sign(cu - q.uvs[v * 2]) * (inset / img.width);
+          uv.array[at + 1] += Math.sign(cv - q.uvs[v * 2 + 1]) * (inset / img.height);
+        }
+      }
       for (let v = 0; v < 4; v++) normal.array.set(q.normal, i * 12 + v * 3);
     });
+    const color = geometry.attributes.color;
+    if (color && this.options.shade) {
+      const shade = this.options.shade;
+      quads.forEach((q, i) => {
+        const c = q.emissive ? 1 : shade(q.normal);
+        color.array.fill(c, i * 12, i * 12 + 12);
+      });
+      color.needsUpdate = true;
+    }
     position.needsUpdate = true;
     normal.needsUpdate = true;
     uv.needsUpdate = true;
