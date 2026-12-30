@@ -115,3 +115,52 @@ export function readAlfalfa(img: RgbaImage): AlfalfaData {
   for (let i = 0; i <= top; i++) be[i] = le[top - i];
   return parseAlfalfaBytes(be);
 }
+
+/** Serialise entries into the Alfalfa container format. */
+export function encodeAlfalfaBytes(entries: ReadonlyMap<string, Uint8Array>): Uint8Array {
+  const out: number[] = [0xea, 0x1f, 0xa1, 0xfa, 1];
+  for (const [key, value] of entries) {
+    const predef = PREDEF_KEYS.indexOf(key);
+    if (predef > 0) {
+      out.push(predef);
+    } else {
+      if (key.length < 2 || key.charCodeAt(0) < 64) throw new RangeError(`unsupported Alfalfa key: ${key}`);
+      for (let i = 0; i < key.length; i++) out.push((key.charCodeAt(i) & 0x7f) | (i > 0 && i === key.length - 1 ? 0x80 : 0));
+    }
+    let p = 0;
+    for (;;) {
+      const len = Math.min(255, value.length - p);
+      out.push(len);
+      for (let i = 0; i < len; i++) out.push(value[p + i]);
+      p += len;
+      if (len !== 255) break;
+    }
+  }
+  out.push(0);
+  return Uint8Array.from(out);
+}
+
+/**
+ * Store entries in the alpha channel of a 64x64 skin, the inverse of
+ * `readAlfalfa`. Every pixel of the encode regions becomes opaque to the
+ * vanilla game (alpha >= 128). Throws when the data does not fit.
+ */
+export function writeAlfalfa(img: RgbaImage, entries: ReadonlyMap<string, Uint8Array>): void {
+  if (img.width !== 64 || img.height !== 64) throw new RangeError('Alfalfa needs a 64x64 skin');
+  const be = encodeAlfalfaBytes(entries);
+  if (be.length > 1428) throw new RangeError(`Alfalfa data too large: ${be.length} > 1428 bytes`);
+  const le = new Uint8Array(1428 + 2);
+  for (let i = 0; i < be.length; i++) le[i] = be[be.length - 1 - i];
+  const d = img.data;
+  let written = 0;
+  for (const [x1, y1, x2, y2] of ENCODE_REGIONS) {
+    for (let x = x1; x < x2; x++) {
+      for (let y = y1; y < y2; y++) {
+        const bit = written * 7;
+        const v = ((le[bit >> 3] | (le[(bit >> 3) + 1] << 8)) >> (bit & 7)) & 0x7f;
+        d[(y * 64 + x) * 4 + 3] = 0x80 | (0x7f - v);
+        written++;
+      }
+    }
+  }
+}

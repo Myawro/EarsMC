@@ -13,6 +13,7 @@
     "package": "node scripts/build.mjs --zip"
   },
   "devDependencies": {
+    "@types/node": "^26.6.12",
     "esbuild": "^0.25.0",
     "typescript": "^5.7.0"
   },
