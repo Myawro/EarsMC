@@ -1,0 +1,22 @@
+{
+  "name": "earsmc",
+  "version": "0.1.0",
+  "description": "Browser extension that renders Ears mod features on NameMC, Crafty.gg and Laby.net skin viewers",
+  "private": true,
+  "type": "module",
+  "license": "Apache-2.0",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "watch": "node scripts/build.mjs --watch",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test test/*.test.ts",
+    "package": "node scripts/build.mjs --zip"
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.0",
+    "typescript": "^5.7.0"
+  },
+  "engines": {
+    "node": ">=22.18"
+  }
+}

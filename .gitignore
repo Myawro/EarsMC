@@ -1,0 +1,23 @@
+# Local reference material (saved pages, screenshots) - never commit
+/local/
+/*.html
+/*.png
+/*.jpg
+/*.jpeg
+/*.webp
+Screenshot*
+
+# Build output and dependencies
+node_modules/
+dist/
+web-ext-artifacts/
+*.zip
+*.xpi
+*.crx
+*.pem
+
+# OS / editor
+.DS_Store
+.idea/
+.vscode/
+*.log
