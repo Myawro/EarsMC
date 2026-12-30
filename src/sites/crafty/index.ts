@@ -34,6 +34,7 @@ const GL_BLEND = 3042;
 const GL_CULL_FACE = 2884;
 const GL_POLYGON_OFFSET_FILL = 32823;
 const GL_BACK = 1029;
+const GL_CCW = 2305;
 const GL_TEXTURE_2D = 3553;
 const GL_TEXTURE0 = 33984;
 
@@ -62,6 +63,8 @@ interface Viewer {
   bodyApplied: boolean;
   gpu: Gpu | null;
   button: HTMLButtonElement | null;
+  /** When the button's place and look were last checked against the page. */
+  buttonChecked: number;
   elytraSeen: boolean;
 }
 
@@ -123,7 +126,7 @@ function onSetSkin(wasm: Wasm, original: Wasm['viewer_set_skin'], args: [number,
   const [ptr, bytesPtr, len, modelPtr, modelLen] = args;
   let viewer = viewers.get(ptr);
   if (!viewer) {
-    viewer = { ptr, wasm, redraw: null, canvas: null, original: null, model: null, ears: null, bodyApplied: false, gpu: null, button: null, elytraSeen: false };
+    viewer = { ptr, wasm, redraw: null, canvas: null, original: null, model: null, ears: null, bodyApplied: false, gpu: null, button: null, buttonChecked: 0, elytraSeen: false };
     viewers.set(ptr, viewer);
   }
   try {
@@ -157,7 +160,7 @@ function wrapExports(exports: Any): Any {
       if (!failed && typeof ptr === 'number') {
         const old = viewers.get(ptr);
         if (old) forget(old);
-        viewers.set(ptr, { ptr, wasm, redraw: null, canvas: canvas instanceof HTMLCanvasElement ? canvas : null, original: null, model: null, ears: null, bodyApplied: false, gpu: null, button: null, elytraSeen: false });
+        viewers.set(ptr, { ptr, wasm, redraw: null, canvas: canvas instanceof HTMLCanvasElement ? canvas : null, original: null, model: null, ears: null, bodyApplied: false, gpu: null, button: null, buttonChecked: 0, elytraSeen: false });
       }
     } catch (e) {
       warn('could not track viewer', e);
@@ -185,6 +188,7 @@ function wrapExports(exports: Any): Any {
       // Nothing translucent was drawn, so the usual moment never came.
       if (viewer && frame && !frame.injected && frame.gl) inject(viewer, frame, frame.gl);
       if (viewer && frame) viewer.elytraSeen = frame.elytra;
+      if (viewer && viewer.ears && performance.now() - viewer.buttonChecked > 500) syncButton(viewer);
       return result;
     } finally {
       rendering = null;
@@ -261,6 +265,8 @@ interface Track {
   values: Record<string, Any>;
   caps: Record<number, boolean>;
   cull: number;
+  /** Winding the viewer treats as front-facing; it flips this for the mirrored elytra wing. */
+  front: number;
   offset: [number, number];
   vao: WebGLVertexArrayObject | null;
   unit: number;
@@ -275,7 +281,7 @@ function hookContext(gl: GL): void {
   const P = proto();
   const t: Track = {
     program: null, current: null, locations: new WeakMap(), uniforms: new Map(), values: {},
-    caps: {}, cull: GL_BACK, offset: [0, 0], vao: null, unit: GL_TEXTURE0, texture0: null,
+    caps: {}, cull: GL_BACK, front: GL_CCW, offset: [0, 0], vao: null, unit: GL_TEXTURE0, texture0: null,
   };
   tracks.set(gl, t);
   const g = gl as Any;
@@ -326,6 +332,10 @@ function hookContext(gl: GL): void {
   g.cullFace = function (mode: number) {
     t.cull = mode;
     return P.cullFace.call(this, mode);
+  };
+  g.frontFace = function (mode: number) {
+    t.front = mode;
+    return P.frontFace.call(this, mode);
   };
   g.polygonOffset = function (factor: number, units: number) {
     t.offset = [factor, units];
@@ -593,6 +603,8 @@ function inject(viewer: Viewer, f: Frame, gl: GL): void {
   P.activeTexture.call(gl, GL_TEXTURE0);
   P.enable.call(gl, GL_CULL_FACE);
   P.cullFace.call(gl, GL_BACK);
+  // Translucent parts are depth-sorted, so the mirrored elytra wing (drawn clockwise) can be up next.
+  P.frontFace.call(gl, GL_CCW);
   if (uniforms.u_uv) P.uniform4f.call(gl, uniforms.u_uv, 1, 1, 0, 0);
   if (uniforms.u_tint) P.uniform3f.call(gl, uniforms.u_tint, 1, 1, 1);
   if (uniforms.u_has_glint) P.uniform1f.call(gl, uniforms.u_has_glint, 0);
@@ -639,6 +651,7 @@ function inject(viewer: Viewer, f: Frame, gl: GL): void {
     else P.disable.call(gl, cap);
   }
   P.cullFace.call(gl, t.cull);
+  P.frontFace.call(gl, t.front);
   P.polygonOffset.call(gl, t.offset[0], t.offset[1]);
   P.bindTexture.call(gl, GL_TEXTURE_2D, t.texture0);
   P.activeTexture.call(gl, t.unit);
@@ -648,52 +661,86 @@ function inject(viewer: Viewer, f: Frame, gl: GL): void {
 // ---------------------------------------------------------------------------
 // Toggle button over the viewer
 
+// The page's own viewer buttons (outer layer, elytra, settings) and their two looks.
+const SITE_PEERS = 'button[aria-label="Toggle outer layer"], button[aria-label="Preview Settings"], button[aria-label="Toggle Elytra"]';
+const SITE_BUTTON = 'flex items-center justify-center rounded-lg transition-colors h-9 w-9 border border-white/10 backdrop-blur-sm hover:bg-black/60';
+const SITE_BUTTON_ON = 'text-emerald-400 bg-emerald-500/20';
+const SITE_BUTTON_OFF = 'bg-black/40 text-zinc-500 hover:text-zinc-300';
+/** Used when the page's button column is not there (other layouts, embeds). */
+const OWN_BUTTON = 'position:absolute;top:8px;right:8px;z-index:5;width:32px;height:32px;padding:0;align-items:center;justify-content:center;border:0;border-radius:8px;cursor:pointer;background:rgba(0,0,0,.45);transition:color .15s,background .15s';
+
+/** The column of round buttons the page puts over this viewer, if any. */
+function findToolbar(canvas: HTMLCanvasElement): HTMLElement | null {
+  let node = canvas.parentElement;
+  for (let depth = 0; node && depth < 5; depth++, node = node.parentElement) {
+    const peer = node.querySelector(SITE_PEERS);
+    if (peer && peer.parentElement) return peer.parentElement;
+  }
+  return null;
+}
+
+function createButton(): HTMLButtonElement {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.dataset.earsmc = 'toggle';
+  button.setAttribute('aria-label', 'Toggle Ears');
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('width', '18');
+  svg.setAttribute('height', '18');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('fill', 'currentColor');
+  svg.setAttribute('aria-hidden', 'true');
+  const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  path.setAttribute('fill-rule', 'evenodd');
+  path.setAttribute('d', EARS_ICON_PATH);
+  svg.appendChild(path);
+  button.appendChild(svg);
+  button.addEventListener('click', (event) => {
+    event.stopPropagation();
+    enabled = !enabled;
+    writeEnabled(enabled);
+    for (const other of viewers.values()) {
+      syncBody(other);
+      syncButton(other);
+      try {
+        other.redraw?.(performance.now());
+      } catch (e) {
+        warn('redraw failed', e);
+      }
+    }
+  });
+  return button;
+}
+
 function syncButton(viewer: Viewer): void {
+  viewer.buttonChecked = performance.now();
   const canvas = viewer.canvas;
   if (!canvas || !canvas.isConnected || !canvas.parentElement) return;
   const hasEars = !!viewer.ears;
   if (!viewer.button) {
     if (!hasEars) return;
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.dataset.earsmc = 'toggle';
-    button.title = 'Ears';
-    button.setAttribute('aria-label', 'Ears');
-    button.style.cssText = 'position:absolute;top:8px;right:8px;z-index:5;width:32px;height:32px;padding:0;display:flex;align-items:center;justify-content:center;border:0;border-radius:8px;cursor:pointer;background:rgba(0,0,0,.45);transition:color .15s,background .15s';
-    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-    svg.setAttribute('width', '18');
-    svg.setAttribute('height', '18');
-    svg.setAttribute('viewBox', '0 0 24 24');
-    svg.setAttribute('fill', 'currentColor');
-    svg.setAttribute('aria-hidden', 'true');
-    const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-    path.setAttribute('fill-rule', 'evenodd');
-    path.setAttribute('d', EARS_ICON_PATH);
-    svg.appendChild(path);
-    button.appendChild(svg);
-    button.addEventListener('click', (event) => {
-      event.stopPropagation();
-      enabled = !enabled;
-      writeEnabled(enabled);
-      for (const other of viewers.values()) {
-        syncBody(other);
-        syncButton(other);
-        try {
-          other.redraw?.(performance.now());
-        } catch (e) {
-          warn('redraw failed', e);
-        }
-      }
-    });
-    const parent = canvas.parentElement;
-    if (getComputedStyle(parent).position === 'static') parent.style.position = 'relative';
-    parent.appendChild(button);
-    viewer.button = button;
+    viewer.button = createButton();
   }
   const button = viewer.button;
+  // The page may build its buttons after the viewer, or rebuild them: follow them.
+  const toolbar = findToolbar(canvas);
+  const home = toolbar ?? canvas.parentElement;
+  if (button.parentElement !== home) {
+    if (!toolbar && getComputedStyle(home).position === 'static') home.style.position = 'relative';
+    home.appendChild(button);
+  }
+  if (toolbar) {
+    const look = `${SITE_BUTTON} ${enabled ? SITE_BUTTON_ON : SITE_BUTTON_OFF}`;
+    if (button.className !== look) button.className = look;
+    if (button.style.cssText) button.style.cssText = '';
+  } else {
+    if (button.className) button.className = '';
+    button.style.cssText = OWN_BUTTON;
+    button.style.color = enabled ? '#fff' : 'rgba(255,255,255,.5)';
+  }
   button.hidden = !hasEars;
-  button.style.display = hasEars ? 'flex' : 'none';
-  button.style.color = enabled ? '#fff' : 'rgba(255,255,255,.5)';
+  button.style.display = hasEars ? (toolbar ? '' : 'flex') : 'none';
+  button.title = enabled ? 'Hide Ears' : 'Show Ears';
   button.setAttribute('aria-pressed', String(enabled));
 }
 

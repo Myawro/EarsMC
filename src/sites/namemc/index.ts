@@ -213,13 +213,71 @@ function install(): boolean {
       } catch (e) {
         warn('update failed', e);
       }
-      return renderSkin.apply(this, args);
+      const result = renderSkin.apply(this, args);
+      try {
+        // The site creates its camera during the first frame; redraw once if its shape was off.
+        if (fitCamera()) renderSkin.apply(this, args);
+      } catch (e) {
+        warn('update failed', e);
+      }
+      return result;
     };
   }
 
   rebuildModels();
   setupButton();
   return true;
+}
+
+/** Keep the camera's shape in step with the canvas's on-screen shape. Returns true if it changed. */
+function fitCamera(): boolean {
+  const state = siteState();
+  const canvas = state?.canvas ?? viewerCanvas();
+  const camera = state?.camera;
+  if (!canvas || !camera || !canvas.clientWidth || !canvas.clientHeight) return false;
+  const aspect = canvas.clientWidth / canvas.clientHeight;
+  // The site's own 3:4 canvas lands within this tolerance, so nothing changes until we widen it.
+  if (Math.abs(camera.aspect - aspect) < 0.004) return false;
+  camera.aspect = aspect;
+  camera.updateProjectionMatrix();
+  return true;
+}
+
+/**
+ * NameMC's canvas is narrower than the card it sits in. A plain player never
+ * reaches its edges, but tails, wings and wide ears do and get cut off, so for
+ * Ears skins the canvas takes the card's full width. The height and the size
+ * of the player stay as they were.
+ */
+function syncFrame(remeasure = false): void {
+  const canvas = viewerCanvas();
+  const holder = canvas?.parentElement;
+  if (!canvas || !holder) return;
+  const widen = enabled && !!currentEars();
+  const applied = canvas.dataset.earsmcWide === '1';
+  if (applied && (!widen || remeasure)) {
+    canvas.style.removeProperty('width');
+    canvas.style.removeProperty('height');
+    delete canvas.dataset.earsmcWide;
+  } else if (applied === widen) {
+    return;
+  }
+  if (widen) {
+    const rect = canvas.getBoundingClientRect();
+    // Nothing to gain when the card is no wider than the canvas (narrow screens).
+    if (rect.height > 0 && holder.clientWidth > rect.width + 1) {
+      canvas.style.setProperty('height', `${rect.height}px`);
+      canvas.style.setProperty('width', '100%');
+      canvas.dataset.earsmcWide = '1';
+    }
+  }
+  if (fitCamera()) {
+    try {
+      page.renderSkin?.();
+    } catch {
+      // The site's renderer is not ready; the next frame picks the new shape up.
+    }
+  }
 }
 
 function setupButton(): void {
@@ -259,6 +317,7 @@ function setupButton(): void {
     button.className = `btn m-1 btn-icon ${enabled ? 'btn-primary active' : 'btn-secondary'}`;
     button.setAttribute('aria-pressed', String(enabled));
     button.hidden = !currentEars();
+    syncFrame();
   };
 
   sync();
@@ -267,6 +326,7 @@ function setupButton(): void {
     // Hovering the skin history swaps the viewer's skin; show the toggle only for Ears skins.
     new MutationObserver(sync).observe(canvas, { attributes: true, attributeFilter: ['data-id'] });
   }
+  window.addEventListener('resize', () => syncFrame(true));
   // Pausing stops the site's render loop; draw one more frame so the pose settles.
   document.getElementById('play-pause-btn')?.addEventListener('click', () => {
     setTimeout(() => {

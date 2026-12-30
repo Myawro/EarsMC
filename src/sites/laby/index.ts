@@ -41,42 +41,114 @@ let enabled = readEnabled();
 // Skin sources
 //
 // The site decodes skins through a canvas and forces the base layer opaque,
-// which destroys the data Ears keeps in the alpha channel. So we note which
-// skin files the page loads, read the original bytes ourselves and match them
-// to a model by its pixels.
+// which destroys the data Ears keeps in the alpha channel. So we keep a copy
+// of the skin files the page downloads and match them to a model by its
+// pixels. The site limits how often its textures may be requested, so we add
+// no requests of our own unless a file reached the page in a way we cannot see.
 
 interface Loaded {
   raw: RgbaImage;
   ears: EarsSkin | null;
 }
 
+/** A skin file the page has asked for. */
+interface Candidate {
+  url: string;
+  remote: boolean;
+  /**
+   * The file as the page's own image element decoded it: costs no request, and
+   * a canvas keeps the alpha channel exact, which is where Ears keeps its data.
+   * Undefined while that element is loading, null when there is nothing to read.
+   */
+  pixels: RgbaImage | null | undefined;
+  /** The pixels come from the file's own bytes rather than from a canvas. */
+  exact: boolean;
+}
+
 const MAX_CANDIDATES = 24;
-const candidates: string[] = [];
+/** Requests of our own per shown skin, for files the page's elements cannot give us. */
+const MAX_REQUESTS = 3;
+const candidates: Candidate[] = [];
 const loadedByUrl = new Map<string, Promise<Loaded | null>>();
 
-function isSkinUrl(value: string): boolean {
-  let url: URL;
-  try {
-    url = new URL(value, location.href);
-  } catch {
-    return false;
-  }
+function isSkinUrl(url: URL): boolean {
   if (url.hostname !== 'laby.net' && !url.hostname.endsWith('.laby.net')) return false;
   if (!/\.png$/i.test(url.pathname)) return false;
   if (url.hostname === 'texture.laby.net') return true;
   return /^\/texture\/(?:profile\/)?skin\//.test(url.pathname);
 }
 
-function noteUrl(value: unknown): void {
-  if (typeof value !== 'string' || !isSkinUrl(value)) return;
-  const href = new URL(value, location.href).href;
-  const at = candidates.indexOf(href);
-  if (at >= 0) candidates.splice(at, 1);
-  candidates.push(href);
-  while (candidates.length > MAX_CANDIDATES) loadedByUrl.delete(candidates.shift() as string);
+function noteUrl(value: unknown, image?: HTMLImageElement): void {
+  if (typeof value !== 'string' || !value) return;
+  let url: URL;
+  try {
+    url = new URL(value, location.href);
+  } catch {
+    return;
+  }
+  const remote = isSkinUrl(url);
+  // Uploaded files reach the viewer as blob URLs; only the page's element can give us those.
+  if (!remote && !(image && url.protocol === 'blob:')) return;
+  const href = url.href;
+  const at = candidates.findIndex((c) => c.url === href);
+  const candidate: Candidate = at >= 0 ? candidates.splice(at, 1)[0] : { url: href, remote, pixels: null, exact: false };
+  if (image && !candidate.exact) {
+    // Read it as soon as it arrives: the page drops the element right after.
+    candidate.pixels = undefined;
+    const done = (): void => {
+      image.removeEventListener('load', done);
+      image.removeEventListener('error', done);
+      if (candidate.pixels !== undefined) return;
+      const skin = image.complete && image.naturalWidth === 64 && image.naturalHeight === 64 && image.src === href;
+      candidate.pixels = skin ? pixelsOf(image) : null;
+    };
+    image.addEventListener('load', done);
+    image.addEventListener('error', done);
+  }
+  candidates.push(candidate);
+  while (candidates.length > MAX_CANDIDATES) loadedByUrl.delete((candidates.shift() as Candidate).url);
+}
+
+/** The page downloaded a skin file itself: keep a copy of what it received. */
+function noteBytes(href: string, buffer: ArrayBuffer): void {
+  const bytes = new Uint8Array(buffer);
+  if (!isPng(bytes)) return;
+  const raw = decodePng(bytes);
+  if (raw.width !== 64 || raw.height !== 64) return;
+  noteUrl(href);
+  const candidate = candidates.find((c) => c.url === href);
+  if (!candidate) return;
+  candidate.pixels = raw;
+  candidate.exact = true;
 }
 
 function watchSkinUrls(): void {
+  // The site's renderer downloads skins with `fetch`. Reading its responses
+  // gives us the untouched files without asking the server a second time.
+  const pageFetch = window.fetch;
+  if (typeof pageFetch === 'function') {
+    window.fetch = function (this: unknown, ...args: Parameters<typeof fetch>): Promise<Response> {
+      const promise = pageFetch.apply(this as Any, args);
+      try {
+        const input = args[0] as Any;
+        const address = typeof input === 'string' ? input : input instanceof URL ? input.href : input && typeof input.url === 'string' ? input.url : '';
+        const url = address ? new URL(address, location.href) : null;
+        if (url && isSkinUrl(url)) {
+          promise
+            .then((response) => (response.ok ? response.clone().arrayBuffer() : null))
+            .then((buffer) => {
+              if (buffer) noteBytes(url.href, buffer);
+            })
+            .catch(() => {
+              // The page deals with its own failures.
+            });
+        }
+      } catch {
+        // Never let bookkeeping break a request.
+      }
+      return promise;
+    };
+  }
   // The site's loader assigns `image.src`; this is the one place every skin passes through.
   const desc = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, 'src');
   if (desc && desc.set && desc.get && desc.configurable) {
@@ -85,7 +157,7 @@ function watchSkinUrls(): void {
       ...desc,
       set(this: HTMLImageElement, value: string) {
         try {
-          noteUrl(String(value));
+          noteUrl(String(value), this);
         } catch {
           // Never let bookkeeping break an image load.
         }
@@ -103,46 +175,39 @@ function watchSkinUrls(): void {
   }
 }
 
-async function decodeViaCanvas(url: string): Promise<RgbaImage | null> {
-  const image = new Image();
-  image.crossOrigin = 'anonymous';
-  await new Promise<void>((resolve, reject) => {
-    image.onload = () => resolve();
-    image.onerror = () => reject(new Error('image failed'));
-    image.src = url;
-  });
-  return pixelsOf(image);
+function readEars(raw: RgbaImage): Loaded {
+  let ears: EarsSkin | null = null;
+  try {
+    ears = loadEarsSkin(raw);
+  } catch (e) {
+    warn('could not read skin', e);
+  }
+  return { raw, ears };
 }
 
-function loadSkin(url: string): Promise<Loaded | null> {
+/**
+ * Read a skin file ourselves, at most once per URL. The page has just loaded
+ * the same file, so this is asked from the browser's cache: the site limits
+ * how often its textures may be requested.
+ */
+function loadSkin(url: string, fallback: RgbaImage | null): Promise<Loaded | null> {
   let promise = loadedByUrl.get(url);
   if (!promise) {
     promise = (async (): Promise<Loaded | null> => {
       let raw: RgbaImage | null = null;
       try {
-        const response = await fetch(url);
+        const response = await fetch(url, { cache: 'force-cache' });
         if (response.ok) {
           const bytes = new Uint8Array(await response.arrayBuffer());
           if (isPng(bytes)) raw = decodePng(bytes);
         }
       } catch {
-        // Blocked by the page's policy or an unusual PNG; the canvas route below keeps alpha exact, which is what matters.
+        // Refused, rate limited or an unusual PNG: the page's copy will do.
       }
-      if (!raw) {
-        try {
-          raw = await decodeViaCanvas(url);
-        } catch {
-          raw = null;
-        }
-      }
-      if (!raw) return null;
-      let ears: EarsSkin | null = null;
-      try {
-        ears = loadEarsSkin(raw);
-      } catch (e) {
-        warn('could not read skin', e);
-      }
-      return { raw, ears };
+      // The file behind a URL can change between the page's request and ours.
+      if (raw && fallback && matchScore(raw, fallback) < 0) raw = null;
+      raw = raw ?? fallback;
+      return raw ? readEars(raw) : null;
     })();
     loadedByUrl.set(url, promise);
   }
@@ -419,19 +484,51 @@ async function resolveSkin(player: Player): Promise<void> {
   let ears: EarsSkin | null = null;
   if (shown && shown.width === 64 && shown.height === 64) {
     let matched = false;
+    let requests = 0;
     // The file's URL can be reported slightly after the texture shows up.
     for (let attempt = 0; attempt < 8 && !matched; attempt++) {
       if (attempt > 0) await new Promise((r) => setTimeout(r, 250));
-      const loaded = await Promise.all(candidates.slice().reverse().map(loadSkin));
       if (token !== player.token) return;
+      // First the files the page itself holds: comparing those costs nothing.
       let best = -1;
-      for (const entry of loaded) {
-        if (!entry) continue;
-        const score = matchScore(entry.raw, shown);
-        if (score > best) {
-          best = score;
-          ears = entry.ears;
+      let source: Candidate | null = null;
+      let pending = false;
+      const unread: Candidate[] = [];
+      for (let i = candidates.length - 1; i >= 0; i--) {
+        const candidate = candidates[i];
+        const pixels = candidate.pixels;
+        if (pixels === undefined) pending = true;
+        else if (pixels === null) unread.push(candidate);
+        else {
+          const score = matchScore(pixels, shown);
+          if (score > best) {
+            best = score;
+            source = candidate;
+          }
+        }
+      }
+      if (source) {
+        const pixels = source.pixels as RgbaImage;
+        // A copy that went through a canvas: one request for the exact bytes of the file on screen.
+        const loaded = source.remote && !source.exact ? await loadSkin(source.url, pixels) : readEars(pixels);
+        if (token !== player.token) return;
+        ears = loaded ? loaded.ears : null;
+        matched = true;
+        break;
+      }
+      // Then files we only know by address, newest first and only a few.
+      if (pending || attempt === 0) continue;
+      for (const candidate of unread) {
+        if (!candidate.remote) continue;
+        const known = loadedByUrl.has(candidate.url);
+        if (!known && requests >= MAX_REQUESTS) continue;
+        if (!known) requests++;
+        const loaded = await loadSkin(candidate.url, null);
+        if (token !== player.token) return;
+        if (loaded && matchScore(loaded.raw, shown) >= 0) {
+          ears = loaded.ears;
           matched = true;
+          break;
         }
       }
     }
