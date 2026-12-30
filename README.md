@@ -1,74 +1,77 @@
 # EarsMC
 
-Браузерное расширение, которое дорисовывает возможности мода
-[Ears](https://ears.y2k.diy/) в интерактивных 3D-просмотрщиках скинов на
-[NameMC](https://namemc.com), [Crafty.gg](https://crafty.gg) и
+**English** | [Русский](README.ru.md)
+
+A browser extension that adds the features of the
+[Ears](https://ears.y2k.diy/) mod to the interactive 3D skin viewers on
+[NameMC](https://namemc.com), [Crafty.gg](https://crafty.gg) and
 [Laby.net](https://laby.net).
 
-Эти сайты показывают скин как обычную модель игрока, поэтому уши, хвост,
-крылья и остальные части Ears на них не видны. EarsMC читает данные Ears прямо
-из файла скина и добавляет недостающую геометрию в сцену самого сайта, так что
-управление камерой, анимация, плащи и интерфейс остаются родными.
+These sites show a skin as a plain player model, so ears, tails, wings and the
+other Ears parts are not visible there. EarsMC reads the Ears data straight
+from the skin file and adds the missing geometry to the site's own scene, so
+camera controls, animation, capes and the interface stay native.
 
-> Статус: ранняя разработка. NameMC, Laby.net и Crafty.gg проверены на живых
-> сайтах в Firefox и производных (Zen). Сборка для Chrome собирается, но пока
-> не проверялась в браузере.
+> Status: early development. NameMC, Laby.net and Crafty.gg have been checked
+> on the live sites in Firefox and its derivatives (Zen). The Chrome build
+> compiles but has not been tried in a browser yet.
 
-## Что умеет
+## Features
 
-- Данные Ears v0 (цветные пиксели) и v1 (битовая упаковка), Alfalfa
-- Уши всех режимов и привязок, хвост (включая cross/star), морда, рог, нимбы,
-  когти, грудь, крылья, плащ Ears
-- Ears 2: пальцеходящие ноги, обмен спинки куртки и хвоста
-- Стираемые области, светящиеся (emissive) пиксели
-- Анимация хвоста и крыльев в такт анимации ходьбы на сайте
-- Кнопка Ears рядом с родными кнопками просмотрщика; выбор запоминается
+- Ears data v0 (coloured pixels) and v1 (bit-packed), Alfalfa
+- Ears in every mode and anchor, tail (including cross/star), snout, horn,
+  halos, claws, chest, wings, Ears cape
+- Ears 2: digitigrade legs, jacket back and tail swap
+- Erase regions, emissive pixels
+- Tail and wing animation in step with the site's walking animation
+- An Ears button next to the viewer's own buttons; the choice is remembered
 
-Плащи сайта не трогаются. Плащ Ears заменяет родной только если он есть в
-скине и Ears включён; в режиме элитр он скрыт.
+The site's capes are left alone. The Ears cape replaces the native one only
+when the skin has it and Ears is switched on; it is hidden in elytra mode.
 
-## Совместимость
+## Compatibility
 
-[NameMC Extras](https://github.com/NameMC-Extras/NameMC-Extras) на странице
-профиля заменяет просмотрщик NameMC своим. EarsMC в него не встраивается:
-детали Ears там не рисуются, кнопка Ears скрыта, сами расширения друг другу не
-мешают. На остальных страницах NameMC EarsMC работает как обычно.
+[NameMC Extras](https://github.com/NameMC-Extras/NameMC-Extras) replaces the
+NameMC viewer on profile pages with its own. EarsMC does not draw into that
+one: Ears parts are not shown there, the Ears button is hidden, and the two
+extensions do not get in each other's way. Where Extras keeps the native viewer
+(skin pages, for example), EarsMC works as usual.
 
-## Сборка
+## Building
 
-Нужен Node.js 22.18 или новее.
+Node.js 22.18 or newer is required.
 
 ```sh
 npm install
-npm run build      # dist/firefox и dist/chrome
-npm test           # модульные тесты ядра
+npm run build      # dist/firefox and dist/chrome
+npm test           # unit tests for the core
 npm run typecheck
-npm run package    # сборка и zip-архивы в dist/
+npm run package    # build plus zip archives in dist/
 ```
 
-## Установка для разработки
+## Installing for development
 
-Firefox, Zen и другие производные: открыть `about:debugging`, раздел
-«This Firefox», нажать «Load Temporary Add-on…» и выбрать
-`dist/firefox/manifest.json`. Временное дополнение живёт до перезапуска
-браузера; после пересборки нажать Reload там же.
+Firefox, Zen and other derivatives: open `about:debugging`, go to
+"This Firefox", press "Load Temporary Add-on…" and pick
+`dist/firefox/manifest.json`. A temporary add-on lives until the browser is
+restarted; after a rebuild press Reload on the same page.
 
-Chrome: `chrome://extensions`, включить режим разработчика, «Load unpacked»,
-выбрать папку `dist/chrome`.
+Chrome: open `chrome://extensions`, turn on developer mode, press
+"Load unpacked" and pick the `dist/chrome` folder.
 
-## Структура
+## Layout
 
-- `src/core` - разбор PNG и формата Ears, построение геометрии; не зависит от
-  браузера и конкретного сайта
-- `src/sites/shared` - общая привязка геометрии к three.js
-- `src/sites/<сайт>` - адаптеры под каждый сайт
-- `scripts` - сборка расширения и генерация иконок
-- `test` - модульные тесты ядра
+- `src/core` - PNG and Ears format parsing, geometry building; independent of
+  the browser and of any particular site
+- `src/sites/shared` - shared binding of the geometry to three.js
+- `src/sites/<site>` - one adapter per site
+- `scripts` - extension build and icon generation
+- `test` - unit tests for the core
 
-## Лицензия
+## License
 
-Apache-2.0, см. [LICENSE](LICENSE). Логика формата и геометрии перенесена из
-мода Ears (MIT), подробности в [THIRD_PARTY.md](THIRD_PARTY.md).
+Apache-2.0, see [LICENSE](LICENSE). The format and geometry logic is ported
+from the Ears mod (MIT); details are in [THIRD_PARTY.md](THIRD_PARTY.md).
 
-Проект не связан с авторами Ears, NameMC, Crafty.gg, LabyMod, Mojang и
-Microsoft.
+The project is not affiliated with the authors of Ears, NameMC, Crafty.gg,
+LabyMod, Mojang or Microsoft.
