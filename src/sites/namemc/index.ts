@@ -284,9 +284,15 @@ function syncFrame(remeasure = false): void {
 function setupButton(): void {
   const sync = (): void => {
     const canvas = viewerCanvas();
-    const anchor = document.getElementById('elytra-btn') ?? document.getElementById('play-pause-btn');
-    if (!canvas || !anchor || !anchor.parentElement) return;
     let button = document.getElementById('earsmc-btn') as HTMLButtonElement | null;
+    if (!canvas) {
+      // Another extension (NameMC Extras) swapped the site's viewer for its own, which we do not
+      // draw into: a toggle left over from before the swap would do nothing.
+      if (button) button.hidden = true;
+      return;
+    }
+    const anchor = document.getElementById('elytra-btn') ?? document.getElementById('play-pause-btn');
+    if (!anchor || !anchor.parentElement) return;
     if (!button) {
       button = document.createElement('button');
       button.id = 'earsmc-btn';
@@ -325,7 +331,8 @@ function setupButton(): void {
   const canvas = viewerCanvas();
   if (canvas) {
     // Hovering the skin history swaps the viewer's skin; show the toggle only for Ears skins.
-    new MutationObserver(sync).observe(canvas, { attributes: true, attributeFilter: ['data-id'] });
+    // The class goes away when the canvas stops being the site's viewer.
+    new MutationObserver(sync).observe(canvas, { attributes: true, attributeFilter: ['data-id', 'class'] });
   }
   window.addEventListener('resize', () => syncFrame(true));
   // Pausing stops the site's render loop; draw one more frame so the pose settles.
