@@ -1,5 +1,7 @@
 # EarsMC
 
+[![CI](https://github.com/Myawro/EarsMC/actions/workflows/ci.yml/badge.svg)](https://github.com/Myawro/EarsMC/actions/workflows/ci.yml)
+
 **English** | [Русский](README.ru.md)
 
 A browser extension that adds the features of the

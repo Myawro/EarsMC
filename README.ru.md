@@ -1,5 +1,7 @@
 # EarsMC
 
+[![CI](https://github.com/Myawro/EarsMC/actions/workflows/ci.yml/badge.svg)](https://github.com/Myawro/EarsMC/actions/workflows/ci.yml)
+
 [English](README.md) | **Русский**
 
 Браузерное расширение, которое дорисовывает возможности мода

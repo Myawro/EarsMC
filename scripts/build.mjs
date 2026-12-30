@@ -32,7 +32,14 @@ function manifest(browser) {
     })),
   };
   if (browser === 'firefox') {
-    m.browser_specific_settings = { gecko: { id: 'earsmc@myawro.github.io', strict_min_version: '128.0' } };
+    m.browser_specific_settings = {
+      gecko: {
+        id: 'earsmc@myawro.github.io',
+        strict_min_version: '128.0',
+        // Required by addons.mozilla.org: the extension sends no user data anywhere.
+        data_collection_permissions: { required: ['none'] },
+      },
+    };
   } else {
     m.minimum_chrome_version = '111';
   }
