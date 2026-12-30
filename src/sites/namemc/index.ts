@@ -47,16 +47,25 @@ function viewerCanvas(): HTMLCanvasElement | null {
   return document.querySelector<HTMLCanvasElement>('canvas.skin-3d');
 }
 
+/**
+ * The site's viewer state. `skin3d` is a top-level `const` of the site's
+ * script: not a window property, but visible by name to scripts running in the
+ * page's world.
+ */
+function siteState(): Any {
+  try {
+    return typeof skin3d === 'object' && skin3d ? skin3d : null;
+  } catch {
+    // Still in its temporal dead zone: the site's script has not got that far.
+    return null;
+  }
+}
+
 /** Drop NameMC's cached models and redraw, so our hook sees every model again. */
 function rebuildModels(): void {
-  try {
-    // `skin3d` is a top-level `const` of the site's script: not a window
-    // property, but visible by name to scripts running in the page's world.
-    const cache = typeof skin3d === 'object' && skin3d ? skin3d.modelCache : null;
-    if (cache) for (const key of Object.keys(cache)) delete cache[key];
-  } catch {
-    // Without the cache we can only affect models built from now on.
-  }
+  const cache = siteState()?.modelCache;
+  // Without the cache we can only affect models built from now on.
+  if (cache) for (const key of Object.keys(cache)) delete cache[key];
   try {
     if (viewerCanvas() && typeof page.renderSkin === 'function') page.renderSkin();
   } catch (e) {
@@ -193,21 +202,20 @@ function install(): boolean {
     return model;
   };
 
-  // Refresh animated parts right before each frame is drawn.
-  const render = THREE.WebGLRenderer.prototype.render;
-  THREE.WebGLRenderer.prototype.render = function (this: Any, scene: Any, ...rest: unknown[]) {
-    try {
-      const children = scene && scene.children;
-      if (children) {
-        for (const child of children) {
-          if (child.userData && child.userData.earsmc) updateModel(child, this.domElement ?? viewerCanvas());
-        }
+  // Refresh animated parts right before each frame is drawn. The site's
+  // animation loop and drag handler both go through renderSkin().
+  const renderSkin = page.renderSkin;
+  if (typeof renderSkin === 'function') {
+    page.renderSkin = function (this: unknown, ...args: unknown[]) {
+      try {
+        const state = siteState();
+        if (state && state.model) updateModel(state.model, state.canvas ?? viewerCanvas());
+      } catch (e) {
+        warn('update failed', e);
       }
-    } catch (e) {
-      warn('update failed', e);
-    }
-    return render.call(this, scene, ...rest);
-  };
+      return renderSkin.apply(this, args);
+    };
+  }
 
   rebuildModels();
   setupButton();
