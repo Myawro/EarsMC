@@ -36,6 +36,90 @@ export interface AttachmentOptions {
    * neighbouring texels as thin lines; a small inset hides that.
    */
   uvInset?: number;
+  /**
+   * The thorough cure for the same lines: give every quad its own cell in a
+   * copy of the texture, with its edge texels repeated this many times around
+   * it. Whatever is sampled past the edge is then the quad's own colour.
+   */
+  pad?: number;
+}
+
+/** A texture re-laid so that no quad has a foreign texel next to it. */
+export interface Atlas {
+  /** Texel rectangles of the original that quads use, as `x,y,w,h`. */
+  rects: Set<string>;
+  /** Where each rectangle's padded cell starts in the atlas. */
+  cells: Map<string, [number, number]>;
+  image: RgbaImage;
+}
+
+/** The texel rectangle a quad covers in its texture. */
+export function texelRect(q: Quad, img: RgbaImage): [number, number, number, number] {
+  let u0 = Infinity;
+  let v0 = Infinity;
+  let u1 = -Infinity;
+  let v1 = -Infinity;
+  for (let v = 0; v < 4; v++) {
+    const x = q.uvs[v * 2] * img.width;
+    const y = q.uvs[v * 2 + 1] * img.height;
+    u0 = Math.min(u0, x);
+    u1 = Math.max(u1, x);
+    v0 = Math.min(v0, y);
+    v1 = Math.max(v1, y);
+  }
+  const x = Math.max(0, Math.floor(u0 + 1e-4));
+  const y = Math.max(0, Math.floor(v0 + 1e-4));
+  const w = Math.max(1, Math.min(img.width, Math.ceil(u1 - 1e-4)) - x);
+  const h = Math.max(1, Math.min(img.height, Math.ceil(v1 - 1e-4)) - y);
+  return [x, y, w, h];
+}
+
+const powerOfTwo = (n: number): number => 2 ** Math.ceil(Math.log2(Math.max(1, n)));
+
+/** Lay the rectangles out in rows, tallest first, each with `pad` repeated edge texels around it. */
+export function buildAtlas(img: RgbaImage, rects: Set<string>, pad: number): Atlas {
+  const list = [...rects].map((key) => ({ key, r: key.split(',').map(Number) })).sort((a, b) => b.r[3] - a.r[3] || b.r[2] - a.r[2]);
+  let area = 0;
+  let widest = 1;
+  for (const { r } of list) {
+    area += (r[2] + pad * 2) * (r[3] + pad * 2);
+    widest = Math.max(widest, r[2] + pad * 2);
+  }
+  const width = powerOfTwo(Math.max(widest, Math.ceil(Math.sqrt(area))));
+  const cells = new Map<string, [number, number]>();
+  let x = 0;
+  let y = 0;
+  let row = 0;
+  for (const { key, r } of list) {
+    const w = r[2] + pad * 2;
+    const h = r[3] + pad * 2;
+    if (x + w > width) {
+      x = 0;
+      y += row;
+      row = 0;
+    }
+    cells.set(key, [x, y]);
+    x += w;
+    row = Math.max(row, h);
+  }
+  const height = powerOfTwo(y + row);
+  const data = new Uint8Array(width * height * 4);
+  for (const { key, r } of list) {
+    const [cx, cy] = cells.get(key) as [number, number];
+    for (let j = 0; j < r[3] + pad * 2; j++) {
+      const sy = r[1] + Math.min(r[3] - 1, Math.max(0, j - pad));
+      for (let i = 0; i < r[2] + pad * 2; i++) {
+        const sx = r[0] + Math.min(r[2] - 1, Math.max(0, i - pad));
+        const from = (sy * img.width + sx) * 4;
+        const to = ((cy + j) * width + cx + i) * 4;
+        data[to] = img.data[from];
+        data[to + 1] = img.data[from + 1];
+        data[to + 2] = img.data[from + 2];
+        data[to + 3] = img.data[from + 3];
+      }
+    }
+  }
+  return { rects, cells, image: { width, height, data } as RgbaImage };
 }
 
 function hasTranslucency(img: RgbaImage): boolean {
@@ -80,12 +164,15 @@ export class EarsAttachment {
   private readonly options: AttachmentOptions;
   private readonly textures = new Map<TexSource, { texture: any; translucent: boolean }>();
   private readonly buckets = new Map<string, Bucket>();
+  private readonly atlases = new Map<TexSource, Atlas>();
+  private readonly pad: number;
   private lastKey = '';
 
   constructor(THREE: Three, ears: EarsSkin, options: AttachmentOptions = {}) {
     this.THREE = THREE;
     this.ears = ears;
     this.options = options;
+    this.pad = Math.max(0, Math.round(options.pad ?? 0));
     this.animated = isAnimated(ears.features);
     this.groups = {} as Record<BodyPart, Object3D>;
     for (const part of BODY_PARTS) {
@@ -98,8 +185,9 @@ export class EarsAttachment {
   private texture(source: TexSource): { texture: any; translucent: boolean } | undefined {
     let entry = this.textures.get(source);
     if (entry) return entry;
-    const img = this.ears.textures[source];
-    if (!img) return undefined;
+    const original = this.ears.textures[source];
+    if (!original) return undefined;
+    const img = this.atlases.get(source)?.image ?? original;
     const THREE = this.THREE;
     let texture: any;
     if (this.options.texture) {
@@ -112,9 +200,44 @@ export class EarsAttachment {
       texture.flipY = false;
       texture.needsUpdate = true;
     }
-    entry = { texture, translucent: hasTranslucency(img) };
+    entry = { texture, translucent: hasTranslucency(original) };
     this.textures.set(source, entry);
     return entry;
+  }
+
+  /**
+   * Make sure every quad has a padded cell. Returns true when a texture had to
+   * be laid out again (first use, or a pose that draws something new).
+   */
+  private growAtlases(quads: Quad[]): boolean {
+    const dirty = new Set<TexSource>();
+    for (const q of quads) {
+      const img = this.ears.textures[q.tex];
+      if (!img) continue;
+      const key = texelRect(q, img).join(',');
+      let atlas = this.atlases.get(q.tex);
+      if (!atlas) this.atlases.set(q.tex, (atlas = { rects: new Set(), cells: new Map(), image: img }));
+      if (!atlas.rects.has(key)) {
+        atlas.rects.add(key);
+        dirty.add(q.tex);
+      }
+    }
+    for (const source of dirty) {
+      const img = this.ears.textures[source] as RgbaImage;
+      this.atlases.set(source, buildAtlas(img, (this.atlases.get(source) as Atlas).rects, this.pad));
+      this.textures.get(source)?.texture.dispose?.();
+      this.textures.delete(source);
+    }
+    return dirty.size > 0;
+  }
+
+  private clearBuckets(): void {
+    for (const bucket of this.buckets.values()) {
+      this.groups[bucket.part].remove(bucket.mesh);
+      bucket.mesh.geometry.dispose();
+      bucket.mesh.material.dispose?.();
+    }
+    this.buckets.clear();
   }
 
   /** Rebuild the geometry for a pose. Cheap enough to call every frame for animated skins. */
@@ -126,6 +249,8 @@ export class EarsAttachment {
     this.lastKey = key;
 
     const quads = buildQuads(this.ears.features, { ...options, available: this.ears.textures });
+    // Meshes hold on to their texture, so a new layout means new meshes.
+    if (this.pad > 0 && this.growAtlases(quads)) this.clearBuckets();
     const grouped = new Map<string, Quad[]>();
     for (const q of quads) {
       const decal = q.tag === 'body' || q.tag === 'bodyOverlay';
@@ -199,7 +324,20 @@ export class EarsAttachment {
     quads.forEach((q, i) => {
       position.array.set(q.positions, i * 12);
       uv.array.set(q.uvs, i * 8);
-      const img = inset > 0 ? this.ears.textures[q.tex] : undefined;
+      const source = this.ears.textures[q.tex];
+      const atlas = this.pad > 0 ? this.atlases.get(q.tex) : undefined;
+      if (atlas && source) {
+        const rect = texelRect(q, source);
+        const cell = atlas.cells.get(rect.join(','));
+        if (cell) {
+          for (let v = 0; v < 4; v++) {
+            const at = i * 8 + v * 2;
+            uv.array[at] = (cell[0] + this.pad + q.uvs[v * 2] * source.width - rect[0]) / atlas.image.width;
+            uv.array[at + 1] = (cell[1] + this.pad + q.uvs[v * 2 + 1] * source.height - rect[1]) / atlas.image.height;
+          }
+        }
+      }
+      const img = inset > 0 && !atlas ? source : undefined;
       if (img) {
         const cu = (q.uvs[0] + q.uvs[2] + q.uvs[4] + q.uvs[6]) / 4;
         const cv = (q.uvs[1] + q.uvs[3] + q.uvs[5] + q.uvs[7]) / 4;
@@ -226,12 +364,8 @@ export class EarsAttachment {
   }
 
   dispose(): void {
-    for (const bucket of this.buckets.values()) {
-      this.groups[bucket.part].remove(bucket.mesh);
-      bucket.mesh.geometry.dispose();
-      bucket.mesh.material.dispose?.();
-    }
-    this.buckets.clear();
+    this.clearBuckets();
+    this.atlases.clear();
     for (const { texture } of this.textures.values()) texture.dispose?.();
     this.textures.clear();
     this.lastKey = '';

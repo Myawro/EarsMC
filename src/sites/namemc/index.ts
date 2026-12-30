@@ -180,7 +180,8 @@ function install(): boolean {
     if (!model || !model.children || model.children.length < 6) return model;
 
     try {
-      const attachment = new EarsAttachment(THREE, ears);
+      // The site's renderer is multisampled and would show the texels next to each quad as thin lines.
+      const attachment = new EarsAttachment(THREE, ears, { pad: 2 });
       for (const [part, index, centreY] of PARTS) {
         const group = attachment.groups[part];
         group.position.set(0, centreY, 0);
