@@ -1,5 +1,3 @@
-import type { RgbaImage } from '../../core/image.ts';
-
 export const LOG_PREFIX = '[EarsMC]';
 
 export function warn(...args: unknown[]): void {
@@ -24,20 +22,6 @@ export function dataUrlToBytes(url: string): Uint8Array | null {
   } catch {
     return null;
   }
-}
-
-/** Paint straight RGBA onto a new canvas (for viewers that read skins back from a canvas). */
-export function imageToCanvas(img: RgbaImage): HTMLCanvasElement {
-  const canvas = document.createElement('canvas');
-  canvas.width = img.width;
-  canvas.height = img.height;
-  const ctx = canvas.getContext('2d', { willReadFrequently: true });
-  if (ctx) {
-    const data = ctx.createImageData(img.width, img.height);
-    data.data.set(img.data);
-    ctx.putImageData(data, 0, 0);
-  }
-  return canvas;
 }
 
 const PREF_KEY = 'earsmc:enabled';

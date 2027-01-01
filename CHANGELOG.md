@@ -3,6 +3,15 @@
 Each released version has a section here; CI copies it into the notes of the
 matching GitHub release.
 
+## 0.1.1
+
+- NameMC: works with the redesigned site. NameMC replaced its 3D viewer with a
+  new one, so the integration was rewritten for it: all Ears parts, the Ears
+  button, elytra mode, the skin history preview and the walking animation
+- NameMC: for skins with Ears the viewer takes the full width of its card and
+  the player is scaled down when needed, so wide ears, tails and wings are not
+  cut off
+
 ## 0.1.0
 
 First release.
