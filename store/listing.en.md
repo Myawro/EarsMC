@@ -51,7 +51,7 @@ Open source under the Apache-2.0 licence: https://github.com/Myawro/EarsMC
 
 Made by DocPaint and Avro170.
 
-EarsMC is not affiliated with the authors of the Ears mod, NameMC, Crafty.gg, LabyMod, Mojang or Microsoft.
+EarsMC is an unofficial, independent project. It is not affiliated with the supported sites or with the makers of the mod or the game.
 ```
 
 ## Category and tags
