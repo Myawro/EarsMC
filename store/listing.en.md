@@ -99,7 +99,7 @@ The result is in dist/firefox.
 
 The scripts run in the page's JavaScript world ("world": "MAIN"), because the 3D viewers and their scenes live there. The extension makes no requests of its own apart from loading the skin image the page already shows, from the site's own servers. The only stored value is the on/off state of the Ears button, kept in the site's localStorage.
 
-To see it working: open https://namemc.com/profile/DocPaint.1 - the skin has ears and a tail, and an Ears button appears next to the viewer's buttons.
+To see it working: open https://namemc.com/profile/DocPaint.1 - the skin has ears, a snout and a wing, and an Ears button appears next to the viewer's buttons.
 ```
 
 ## Images
