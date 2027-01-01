@@ -11,7 +11,8 @@ permissions:
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  # Runs on main are never cancelled, so a release is not cut off halfway.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   build:
@@ -38,3 +39,63 @@ jobs:
           name: earsmc-chrome
           path: dist/chrome
           if-no-files-found: error
+
+  # Publishes a GitHub release when package.json carries a version that has no release yet.
+  release:
+    name: Release
+    needs: build
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Read the version
+        id: version
+        run: |
+          version=$(node -p "require('./package.json').version")
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if gh release view "v$version" > /dev/null 2>&1; then
+            echo "Release v$version already exists, nothing to publish."
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/setup-node@v7
+        if: steps.version.outputs.publish == 'true'
+        with:
+          node-version: 24
+          cache: npm
+      - name: Build the archives
+        if: steps.version.outputs.publish == 'true'
+        run: |
+          npm ci
+          npm run package
+          # addons.mozilla.org asks for the sources of every version, because the code is bundled.
+          git archive --format=zip --prefix="earsmc-${VERSION}/" -o "dist/earsmc-source-${VERSION}.zip" HEAD
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+      - name: Publish the release
+        if: steps.version.outputs.publish == 'true'
+        run: |
+          # The section of CHANGELOG.md for this version, without its heading.
+          awk -v v="$VERSION" '/^## / { found = ($2 == v); next } found' CHANGELOG.md > notes.md
+          cat >> notes.md <<EOF
+
+          ## Archives
+
+          - \`earsmc-firefox-${VERSION}.zip\` - Firefox and its derivatives. The archive is not signed by Mozilla, so it can be loaded through \`about:debugging\` or uploaded to addons.mozilla.org.
+          - \`earsmc-chrome-${VERSION}.zip\` - Chrome and other Chromium browsers. Unpack it and use "Load unpacked" on \`chrome://extensions\`, or upload it to the Chrome Web Store.
+          - \`earsmc-source-${VERSION}.zip\` - the sources this version was built from, as addons.mozilla.org asks for.
+
+          Build steps are in the [README](https://github.com/${GITHUB_REPOSITORY}#building).
+          EOF
+          gh release create "v${VERSION}" dist/*.zip \
+            --target "$GITHUB_SHA" \
+            --title "EarsMC ${VERSION}" \
+            --notes-file notes.md \
+            --generate-notes
+        env:
+          VERSION: ${{ steps.version.outputs.version }}

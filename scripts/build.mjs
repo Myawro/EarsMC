@@ -15,12 +15,17 @@ const sites = [
   { name: 'crafty', matches: ['*://crafty.gg/*', '*://*.crafty.gg/*'] },
 ];
 
+// The Chrome Web Store rejects manifest descriptions longer than 132 characters.
+const DESCRIPTION = 'Shows Ears mod ears, tails, wings and more in the 3D skin viewers on NameMC, Crafty.gg and Laby.net. By DocPaint and Avro170.';
+if (DESCRIPTION.length > 132) throw new Error(`manifest description is ${DESCRIPTION.length} characters, the limit is 132`);
+const AUTHORS = 'DocPaint and Avro170';
+
 function manifest(browser) {
   const m = {
     manifest_version: 3,
     name: 'EarsMC',
     version: pkg.version,
-    description: 'Shows Ears mod features (ears, tails, wings, snouts and more) in the 3D skin viewers on NameMC, Crafty.gg and Laby.net.',
+    description: DESCRIPTION,
     homepage_url: 'https://github.com/Myawro/EarsMC',
     icons: { 16: 'icons/16.png', 32: 'icons/32.png', 48: 'icons/48.png', 96: 'icons/96.png', 128: 'icons/128.png' },
     content_scripts: sites.map((s) => ({
@@ -32,6 +37,8 @@ function manifest(browser) {
     })),
   };
   if (browser === 'firefox') {
+    // Chrome reserves this key for a publisher e-mail, so it is only set for Firefox.
+    m.author = AUTHORS;
     m.browser_specific_settings = {
       gecko: {
         id: 'earsmc@myawro.github.io',
