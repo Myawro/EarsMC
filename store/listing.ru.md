@@ -69,6 +69,7 @@ EarsMC не связан с авторами мода Ears, NameMC, Crafty.gg, L
 - Домашняя страница: https://github.com/Myawro/EarsMC
 - Поддержка: https://github.com/Myawro/EarsMC/issues
 - Лицензия: Apache-2.0
+- Политика конфиденциальности: https://github.com/Myawro/EarsMC/blob/main/PRIVACY.md
 
 ## Остальные поля
 

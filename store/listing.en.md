@@ -67,6 +67,7 @@ Suggestions; pick the closest ones the form offers.
 - Homepage: https://github.com/Myawro/EarsMC
 - Support: https://github.com/Myawro/EarsMC/issues
 - Licence: Apache-2.0
+- Privacy policy: https://github.com/Myawro/EarsMC/blob/main/PRIVACY.md
 
 ## Chrome Web Store, "Privacy practices" tab
 
