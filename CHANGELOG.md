@@ -25,6 +25,3 @@ First release.
 - An Ears button next to the viewer's own buttons; the choice is remembered
 - On NameMC the Ears button hides itself where NameMC Extras replaces the
   viewer
-
-Checked on the live sites in Firefox and Zen. The Chrome build has not been
-tried in a browser yet.
