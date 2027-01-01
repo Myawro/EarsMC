@@ -18,10 +18,6 @@ camera controls, animation, capes and the interface stay native.
 
 Made by DocPaint and Avro170.
 
-> Status: early development. NameMC, Laby.net and Crafty.gg have been checked
-> on the live sites in Firefox and its derivatives (Zen). The Chrome build
-> compiles but has not been tried in a browser yet.
-
 ## Features
 
 - Ears data v0 (coloured pixels) and v1 (bit-packed), Alfalfa
