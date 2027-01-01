@@ -5,7 +5,7 @@
 /*.jpg
 /*.jpeg
 /*.webp
-Screenshot*
+/Screenshot*
 
 # Build output and dependencies
 node_modules/

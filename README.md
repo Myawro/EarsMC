@@ -14,6 +14,10 @@ other Ears parts are not visible there. EarsMC reads the Ears data straight
 from the skin file and adds the missing geometry to the site's own scene, so
 camera controls, animation, capes and the interface stay native.
 
+![The NameMC viewer without and with EarsMC](store/screenshots/02-namemc.png)
+
+Made by DocPaint and Avro170.
+
 > Status: early development. NameMC, Laby.net and Crafty.gg have been checked
 > on the live sites in Firefox and its derivatives (Zen). The Chrome build
 > compiles but has not been tried in a browser yet.
@@ -51,6 +55,26 @@ npm run typecheck
 npm run package    # build plus zip archives in dist/
 ```
 
+## Releases
+
+Ready-made archives are on the
+[releases page](https://github.com/Myawro/EarsMC/releases): one for Firefox,
+one for Chrome and one with the sources. The Firefox archive is not signed by
+Mozilla, so release Firefox only accepts it as a temporary add-on (see below).
+
+The version number lives in `package.json`; the build copies it into the
+manifest. To publish a new version:
+
+1. Describe the changes in a new section of [CHANGELOG.md](CHANGELOG.md).
+2. Raise the version: `npm version patch --no-git-tag-version` (or `minor`,
+   `major`).
+3. Commit and push to `main`.
+
+CI builds the extension on every push. When `package.json` carries a version
+that has no release yet, CI also creates the `v<version>` tag and a GitHub
+release with the three archives and the matching changelog section. Pushes
+that leave the version alone only produce build artifacts on the run's page.
+
 ## Installing for development
 
 Firefox, Zen and other derivatives: open `about:debugging`, go to
@@ -68,6 +92,7 @@ Chrome: open `chrome://extensions`, turn on developer mode, press
 - `src/sites/shared` - shared binding of the geometry to three.js
 - `src/sites/<site>` - one adapter per site
 - `scripts` - extension build and icon generation
+- `store` - texts, screenshots and promo images for the extension stores
 - `test` - unit tests for the core
 
 ## License
