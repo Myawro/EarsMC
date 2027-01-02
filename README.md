@@ -18,6 +18,11 @@ camera controls, animation, capes and the interface stay native.
 
 Made by DocPaint and Avro170.
 
+## Install
+
+<a href="https://addons.mozilla.org/en-US/firefox/addon/earsmc/"><img src="store/badges/firefox.svg" alt="Get the add-on for Firefox" height="60"></a>
+<a href="https://chromewebstore.google.com/detail/earsmc/jgnaidafajijmlnaihjdflidccpfbcpe"><img src="store/badges/chrome-web-store.png" alt="Available in the Chrome Web Store" height="60"></a>
+
 ## Features
 
 - Ears data v0 (coloured pixels) and v1 (bit-packed), Alfalfa
@@ -88,7 +93,8 @@ Chrome: open `chrome://extensions`, turn on developer mode, press
 - `src/sites/shared` - shared binding of the geometry to three.js
 - `src/sites/<site>` - one adapter per site
 - `scripts` - extension build and icon generation
-- `store` - texts, screenshots and promo images for the extension stores
+- `store` - texts, screenshots, promo images and badges for the extension
+  stores
 - `test` - unit tests for the core
 
 ## License

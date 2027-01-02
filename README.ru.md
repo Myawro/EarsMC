@@ -18,6 +18,11 @@
 
 Авторы: DocPaint и Avro170.
 
+## Установка
+
+<a href="https://addons.mozilla.org/en-US/firefox/addon/earsmc/"><img src="store/badges/firefox.svg" alt="Установить дополнение для Firefox" height="60"></a>
+<a href="https://chromewebstore.google.com/detail/earsmc/jgnaidafajijmlnaihjdflidccpfbcpe"><img src="store/badges/chrome-web-store.png" alt="Доступно в Chrome Web Store" height="60"></a>
+
 ## Что умеет
 
 - Данные Ears v0 (цветные пиксели) и v1 (битовая упаковка), Alfalfa
@@ -89,7 +94,8 @@ Chrome: `chrome://extensions`, включить режим разработчи�
 - `src/sites/shared` - общая привязка геометрии к three.js
 - `src/sites/<сайт>` - адаптеры под каждый сайт
 - `scripts` - сборка расширения и генерация иконок
-- `store` - тексты, скриншоты и промо-картинки для магазинов расширений
+- `store` - тексты, скриншоты, промо-картинки и кнопки для магазинов
+  расширений
 - `test` - модульные тесты ядра
 
 ## Лицензия
